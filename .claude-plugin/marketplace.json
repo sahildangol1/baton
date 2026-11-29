@@ -1,0 +1,14 @@
+{
+  "name": "baton",
+  "owner": {
+    "name": "sahildangol1"
+  },
+  "description": "Baton: an orchestrator setup for Claude Code.",
+  "plugins": [
+    {
+      "name": "baton",
+      "source": "./",
+      "description": "Orchestrator setup for Claude Code: Opus plans and reviews, Sonnet/Haiku subagents execute, with a savings status line."
+    }
+  ]
+}
