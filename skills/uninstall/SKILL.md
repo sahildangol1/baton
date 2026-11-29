@@ -12,4 +12,4 @@ It removes only what `~/.claude/baton/manifest.json` lists and restores a replac
 line. Backups are kept. Report what was removed.
 
 Uninstalling Baton's files does not remove the plugin itself; to remove that too, the user runs
-`/plugin uninstall baton@baton`.
+`/plugin uninstall baton@orchestra`.

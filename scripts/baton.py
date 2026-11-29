@@ -81,7 +81,7 @@ def statusline_command(cd):
 
 
 def expected_statusline(cd):
-    return {"type": "command", "command": statusline_command(cd), "padding": 0}
+    return {"type": "command", "command": statusline_command(cd), "padding": 0, "refreshInterval": 30}
 
 
 def hook_command(cd, script):

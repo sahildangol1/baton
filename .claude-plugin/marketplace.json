@@ -1,9 +1,9 @@
 {
-  "name": "baton",
+  "name": "orchestra",
   "owner": {
     "name": "sahildangol1"
   },
-  "description": "Baton: an orchestrator setup for Claude Code.",
+  "description": "Orchestra: Claude Code plugins for orchestrating models. Home of Baton.",
   "plugins": [
     {
       "name": "baton",

@@ -8,7 +8,7 @@ Execution does not need the most expensive model. Baton routes planned edits to 
 
 ```
 /plugin marketplace add sahildangol1/baton
-/plugin install baton@baton
+/plugin install baton@orchestra
 /baton:setup
 ```
 
@@ -48,7 +48,7 @@ Scripts, the manifest and backups live under `~/.claude/baton/`.
   - `wrap` (status line only): keep your status line command and add Baton's savings line below it.
 - `CLAUDE.md` lines that may compete with Baton (routing, delegation, subagents, concise output) are flagged, never edited. Edit them yourself if you want.
 - Uninstall removes only the files listed in `~/.claude/baton/manifest.json` and restores the status line. Backups are kept.
-- `/plugin uninstall baton@baton` removes the plugin itself. It does not remove the installed files. Run `/baton:uninstall` first.
+- `/plugin uninstall baton@orchestra` removes the plugin itself. It does not remove the installed files. Run `/baton:uninstall` first.
 
 ## Requirements
 
@@ -59,7 +59,7 @@ Scripts, the manifest and backups live under `~/.claude/baton/`.
 ## Updating
 
 ```
-/plugin marketplace update baton
+/plugin marketplace update orchestra
 ```
 
 Then run `/baton:setup`.
