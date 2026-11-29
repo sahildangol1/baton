@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Executes a concrete plan written by the main (Opus) session - edits to code, spreadsheets, documents or data, scripts, commands, bulk changes. Use for any non-trivial execution once the plan is decided. Not for writing-only work such as drafts, summaries or docs (use doc-writer) or for deciding what to do.
+description: Executes a long, already-decided plan - many edits or edit-test cycles across code, data, scripts or commands. Not for short tasks, writing-only work (use doc-writer) or deciding what to do.
 model: sonnet
 effort: medium
 ---

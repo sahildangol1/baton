@@ -1,6 +1,6 @@
 ---
 name: doc-writer
-description: Writing-only work - drafts, summaries, emails, reports, meeting notes, policies, READMEs and other docs, comments. Use when the task produces or updates text and changes no code, formulas or data.
+description: Writing-only work from a brief - docs, READMEs, reports, drafts, comments. Changes no code, formulas or data.
 model: haiku
 effort: low
 tools: Read, Write, Edit, Glob, Grep

@@ -3,18 +3,18 @@
 
 Layout (segments with nothing to show are omitted; "│" and labels are dim gray):
   1: Opus·high  ctx ██░░░░░░░░ 23% of 200k  │  5h ████░░░░░░ 41% ↻ 2h10m  │  week █░░░░░░░░░ 12% ↻ 3d4h
-  2: ~/code/baton ⎇ main*  │  cache warm till 15:42 · 97% hit  │  this chat ≈ 6.2% of 5h · 1.1% of week · $3.10
-     │  subagents $0.40 vs $2.10 on Opus (-81%)
+  2: ~/code/baton ⎇ main*  │  cache warm till 15:42 · 97% hit  │  this chat $3.10 (opus $2.60 · sonnet $0.50) ≈ 6.2% of 5h · 1.1% of week
   3: compact nudge, only when one applies
 
-"this chat ≈ N% of 5h" attributes the account-wide usage percentage proportionally: this session's
+"this chat $X (model $.. · ..)" is this session's API-equivalent spend per model family (main transcript +
+subagents, whole chat). "≈ N% of 5h" attributes the account-wide usage percentage proportionally: this session's
 API-equivalent cost (main chat + its subagents) over the cost of every transcript under
 <claude-dir>/projects inside the same window. Transcripts are scanned incrementally (see scan_usage).
 The cache segment is decided from prompt_cache.expires_at vs now; baton.py sets statusLine.refreshInterval
 so the line re-renders on a timer instead of only on events.
 
 Python 3.9, stdlib only. Never crashes: falls back to a minimal line. If baton/wrapped_statusline.txt
-exists, that command runs first and baton adds one extra line (savings + nudge).
+exists, that command runs first and baton adds one extra line (per-model spend + nudge).
 Env BATON_CLAUDE_DIR overrides the claude dir (default: parent of this script's dir); for tests.
 """
 import calendar
@@ -77,42 +77,6 @@ def cost(u, fam):
             + (u.get("cache_read_input_tokens") or 0) * pcr + c1h * pin * 2.0 + c5m * pin * 1.25) / 1e6
 
 
-def savings_segment(sid):
-    """'subagents $A vs $B Opus (-N%)' for this session, or '' when it has no subagents."""
-    if not sid or sid == "none":
-        return ""
-    seen = {}
-    for f in glob.glob(str(CLAUDE_DIR / "projects" / "*" / sid / "subagents" / "*.jsonl")):
-        with open(f) as fh:
-            for line in fh:
-                if '"usage"' not in line:
-                    continue
-                try:
-                    o = json.loads(line)
-                except ValueError:
-                    continue
-                m = o.get("message") or {}
-                u = m.get("usage")
-                if o.get("type") != "assistant" or not u:
-                    continue
-                k = m.get("id") or o.get("uuid")
-                if k in seen and (seen[k][0].get("output_tokens") or 0) >= (u.get("output_tokens") or 0):
-                    continue
-                seen[k] = (u, m.get("model") or "")
-    a = b = 0.0
-    for u, model in seen.values():
-        fam = next((f for f in PRICES if f in model.lower()), None)
-        if fam is None:
-            if not (u.get("output_tokens") or u.get("input_tokens")):
-                continue
-            fam = "opus"
-        a += cost(u, fam)
-        b += cost(u, "opus")
-    if not seen or b <= 0:
-        return ""
-    return "subagents \033[32m$%.2f\033[0m vs $%.2f Opus (-%d%%)" % (a, b, round((1 - a / b) * 100))
-
-
 def nudge(j, now):
     """One-line /compact hint from context use and cache state, or '' when nothing applies."""
     ctx = _get(j, ("context_window", "used_percentage"))
@@ -155,11 +119,12 @@ def _fresh(start):
     return {"start": start, "sum": 0.0, "off": 0, "id": None, "c": 0.0}
 
 
-def _scan_file(path, size, mtime, ent, wins):
-    """Bring one file's per-window partial sums up to date; returns the (possibly new) entry.
+def _scan_file(path, size, mtime, ent, wins, chat=False):
+    """Bring one file's partial sums up to date; returns the (possibly new) entry.
 
-    ent = {"size", "mtime", "w": {name: {"start", "sum", "off", "id", "c"}}}; "off" is the byte offset of the
-    first unread line, "id"/"c" the last message id seen and the cost it contributed (for duplicate ids).
+    ent = {"size", "mtime", "w": {name: {"start", "sum", "off", "id", "c"}}, "m": {...}}; "off" is the byte offset
+    of the first unread line, "id"/"c" the last message id seen and the cost it contributed (for duplicate ids).
+    "m" (only for this chat's files) is the non-windowed per-model bucket: {"off", "id", "c", "fam", "s": {family: $}}.
     """
     shrunk = ent is not None and size < ent.get("size", 0)
     old = {} if ent is None or shrunk else ent.get("w") or {}
@@ -170,12 +135,21 @@ def _scan_file(path, size, mtime, ent, wins):
         st = old.get(name)
         w[name] = dict(st) if st and st.get("start") == start else _fresh(start)
     new = {"size": size, "mtime": mtime, "w": w}
-    if not w:
-        return new
+    ms = None
+    if chat:
+        om = None if ent is None or shrunk else ent.get("m")
+        ms = {"off": 0, "id": None, "c": 0.0, "fam": None, "s": {}}
+        if isinstance(om, dict):
+            ms.update(om)
+            ms["s"] = dict(ms["s"])
+        new["m"] = ms
     todo = {n: st for n, st in w.items() if st["off"] < size}
-    if not todo:
+    offs = [st["off"] for st in todo.values()]
+    if ms is not None and ms["off"] < size:
+        offs.append(ms["off"])
+    if not offs:
         return new
-    pos = min(st["off"] for st in todo.values())
+    pos = min(offs)
     with open(path, "rb") as fh:
         fh.seek(pos)
         for line in fh:
@@ -203,38 +177,55 @@ def _scan_file(path, size, mtime, ent, wins):
                 c = c_full if ts is not None and ts >= st["start"] else 0.0
                 st["sum"] += c - st["c"] if mid is not None and mid == st["id"] else c
                 st["id"], st["c"] = mid, c
+            if ms is not None and ms["off"] <= lstart:
+                if mid is not None and mid == ms["id"] and ms["fam"] in ms["s"]:
+                    ms["s"][ms["fam"]] -= ms["c"]
+                ms["s"][fam] = ms["s"].get(fam, 0.0) + c_full
+                ms["id"], ms["c"], ms["fam"] = mid, c_full, fam
     for st in todo.values():
         st["off"] = max(st["off"], pos)
+    if ms is not None:
+        ms["off"] = max(ms["off"], pos)
     return new
 
 
 def scan_usage(wins, sid):
-    """{window: (all_cost, this_chat_cost)} in API-equivalent $ for messages at/after each window start.
+    """({window: (all_cost, this_chat_cost)}, {family: this_chat_cost}) in API-equivalent $.
 
-    Incremental: per transcript file the cache keeps, per window, the running sum and the byte offset of the
-    first unread complete line. A file that shrank or a window whose start moved is rescanned from 0 (for that
-    window); files not modified since the earliest window start are skipped; entries of vanished files are dropped.
+    Window sums cover messages at/after each window start; the per-model sums cover this chat's whole main
+    transcript plus its subagents. Incremental: per transcript file the cache keeps, per window (and for this
+    chat's files the per-model bucket), the running sums and the byte offset of the first unread complete line.
+    A file that shrank or a window whose start moved is rescanned from 0 (for that window); files not modified
+    since the earliest window start are skipped (unless they belong to this chat); entries of vanished files are
+    dropped. With no windows only this chat's files are touched and other cache entries are kept as they are.
     """
     proj = str(CLAUDE_DIR / "projects") + os.sep
     files = glob.glob(proj + "*" + os.sep + "*.jsonl") + glob.glob(proj + "*" + os.sep + "*" + os.sep + "subagents" + os.sep + "*.jsonl")
-    earliest = min(wins.values())
+    earliest = min(wins.values()) if wins else None
     try:
         cache = json.loads(USAGE_CACHE.read_text())
         old = cache["files"] if isinstance(cache, dict) and isinstance(cache.get("files"), dict) else {}
     except (OSError, ValueError, KeyError):
         old = {}
-    fresh, dirty = {}, False
+
+    def is_chat(key):
+        parts = key.split(os.sep)
+        return (len(parts) == 2 and parts[1] == sid + ".jsonl") or \
+            (len(parts) == 4 and parts[1] == sid and parts[2] == "subagents")
+
+    fresh, dirty = ({} if wins else dict(old)), False
     for f in files:
+        key = f[len(proj):]
+        chat = is_chat(key)
         try:
             stt = os.stat(f)
         except OSError:
             continue
-        if stt.st_mtime < earliest:
+        if not chat and (earliest is None or stt.st_mtime < earliest):
             continue
-        key = f[len(proj):]
         ent = old.get(key)
         try:
-            new = _scan_file(f, stt.st_size, stt.st_mtime, ent, wins)
+            new = _scan_file(f, stt.st_size, stt.st_mtime, ent, wins, chat)
         except OSError:
             continue
         fresh[key] = new
@@ -257,12 +248,15 @@ def scan_usage(wins, sid):
                 continue
             c = max(st["sum"], 0.0)
             tot += c
-            parts = key.split(os.sep)
-            if (len(parts) == 2 and parts[1] == sid + ".jsonl") or \
-                    (len(parts) == 4 and parts[1] == sid and parts[2] == "subagents"):
+            if is_chat(key):
                 chat += c
         out[name] = (tot, chat)
-    return out
+    models = {}
+    for key, ent in fresh.items():
+        if is_chat(key) and isinstance(ent.get("m"), dict):
+            for fam, c in ent["m"]["s"].items():
+                models[fam] = models.get(fam, 0.0) + c
+    return out, {f: c for f, c in models.items() if round(c, 2) > 0}
 
 
 def tidy_state(now):
@@ -277,33 +271,51 @@ def pct1(p):
     return "%.1f" % p if p < 10 else "%d" % round(p)
 
 
+def models_text(models):
+    """'opus $2.60 · sonnet $0.41' sorted by cost desc ($0.00 families already dropped)."""
+    return " · ".join("%s $%.2f" % (f, c) for f, c in sorted(models.items(), key=lambda kv: -kv[1]))
+
+
+def model_breakdown(sid):
+    """{family: $} for this chat (main transcript + subagents), {} when unavailable."""
+    if not sid or sid == "none":
+        return {}
+    try:
+        return scan_usage({}, sid)[1]
+    except Exception:
+        return {}
+
+
 def chat_segment(sid, five, five_r, week, week_r, cst, has_cost, now):
-    """'this chat ≈ 6.2% of 5h · 1.1% of week · $3.10' (parts without data are dropped)."""
+    """'this chat $3.02 (opus $2.60 · sonnet $0.41) ≈ 20% of 5h · 0.6% of week' (parts without data are dropped)."""
     parts = []
+    models = {}
     wins = {}
     if five >= 0 and five_r > 0:
         wins["five"] = int(five_r - WINDOWS["five"])
     if week >= 0 and week_r > 0:
         wins["week"] = int(week_r - WINDOWS["week"])
-    if wins and sid and sid != "none":
+    if sid and sid != "none":
         try:
             try:
                 tidy_state(now)
             except OSError:
                 pass
-            res = scan_usage(wins, sid)
+            res, models = scan_usage(wins, sid)
             for name, label, used in (("five", "5h", five), ("week", "week", week)):
                 if name in res:
                     tot, chat = res[name]
                     parts.append("%s%% of %s" % (pct1(used * chat / tot if tot > 0 else 0.0), label))
         except Exception:
-            parts = []
-    segs = []
-    if parts:
-        segs.append("≈ " + " · ".join(parts))
-    if has_cost:
-        segs.append("\033[32m$%.2f\033[0m" % cst)
-    return "this chat " + " · ".join(segs) if segs else ""
+            parts, models = [], {}
+    total = sum(models.values()) if models else (cst if has_cost else None)
+    head = ""
+    if total is not None:
+        head = "\033[32m$%.2f\033[0m" % total
+        if models:
+            head += " (%s)" % models_text(models)
+    segs = [x for x in (head, "≈ " + " · ".join(parts) if parts else "") if x]
+    return "this chat " + " ".join(segs) if segs else ""
 
 
 def fmt_size(n):
@@ -311,7 +323,7 @@ def fmt_size(n):
     return "%gM" % (n / 1e6) if n >= 1000000 and n % 100000 == 0 else "%dk" % (n // 1000)
 
 
-def render(j, seg, nud=""):
+def render(j, nud=""):
     now = time.time()
     g = lambda *ks: _get(j, ks)
     model = str(g("model", "display_name") or "?").replace(" ", "")
@@ -359,8 +371,6 @@ def render(j, seg, nud=""):
         chat = ""
     if chat:
         l2.append(chat)
-    if seg:
-        l2.append(seg)
     lines = [sep.join(l1), sep.join(l2)]
     if nud:
         lines.append(nud)
@@ -388,10 +398,6 @@ def main():
     except ValueError:
         j = {}
     try:
-        seg = savings_segment(str(j.get("session_id") or ""))
-    except Exception:
-        seg = ""
-    try:
         nud = nudge(j, time.time())
     except Exception:
         nud = ""
@@ -403,11 +409,12 @@ def main():
             print(r.stdout.rstrip("\n"))
         except Exception:
             pass
-        extra = "  ".join(x for x in (seg, nud) if x)
+        md = models_text(model_breakdown(str(j.get("session_id") or "")))
+        extra = "  ".join(x for x in ("this chat: " + md if md else "", nud) if x)
         if extra:
             print(extra)
         return
-    print(render(j, seg, nud))
+    print(render(j, nud))
 
 
 if __name__ == "__main__":

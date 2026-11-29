@@ -559,7 +559,15 @@ def usage_cost(u, fam):
 def subagent_files(cd, session=None, days=None):
     cd = str(cd)
     pat = os.path.join(cd, "projects", "*", session or "*", "subagents", "*.jsonl")
-    files = glob.glob(pat)
+    return _recent(glob.glob(pat), days)
+
+
+def main_files(cd, session=None, days=None):
+    pat = os.path.join(str(cd), "projects", "*", (session or "*") + ".jsonl")
+    return _recent(glob.glob(pat), days)
+
+
+def _recent(files, days):
     if days:
         cutoff = datetime.datetime.now().timestamp() - days * 86400
         files = [f for f in files if os.path.getmtime(f) >= cutoff]
@@ -567,18 +575,23 @@ def subagent_files(cd, session=None, days=None):
 
 
 def collect(cd, session=None, days=None):
-    """Return rows {key:(agent, model, effort)} -> stats, plus the sessions seen."""
+    """Return (subagent rows {(agent, model, effort): stats}, sessions seen, by-model {family: stats}).
+
+    By-model covers main-session transcripts and subagents; the subagent rows only subagents.
+    A message id is counted once (the copy with the most output tokens wins).
+    """
     seen = {}
-    meta_of = {}
-    for f in subagent_files(cd, session, days):
+    jobs = [(f, True) for f in subagent_files(cd, session, days)] + [(f, False) for f in main_files(cd, session, days)]
+    for f, is_sub in jobs:
         meta = {}
-        try:
-            meta = json.loads(open(f[:-6] + ".meta.json").read())
-        except (OSError, ValueError):
-            pass
+        if is_sub:
+            try:
+                meta = json.loads(open(f[:-6] + ".meta.json").read())
+            except (OSError, ValueError):
+                pass
         agent = meta.get("agentType") or "?"
         effort = meta.get("effort") or "-"
-        sess = Path(f).parent.parent.name
+        sess = Path(f).parent.parent.name if is_sub else Path(f).stem
         try:
             fh = open(f)
         except OSError:
@@ -599,22 +612,32 @@ def collect(cd, session=None, days=None):
                 prev = seen.get(mid)
                 if prev and (prev["usage"].get("output_tokens") or 0) >= (u.get("output_tokens") or 0):
                     continue
-                seen[mid] = {"usage": u, "model": msg.get("model"), "agent": agent, "effort": effort, "session": sess, "file": f}
-    rows, sessions = {}, {}
+                seen[mid] = {"usage": u, "model": msg.get("model"), "agent": agent, "effort": effort, "session": sess,
+                             "file": f, "sub": is_sub}
+    rows, sessions, models = {}, {}, {}
     for r in seen.values():
+        u = r["usage"]
         fam = family(r["model"])
         if fam is None:
-            if not (r["usage"].get("output_tokens") or r["usage"].get("input_tokens")):
+            if not (u.get("output_tokens") or u.get("input_tokens")):
                 continue
             fam = "opus"  # unknown model: price at Opus so savings are never overstated
+        cc = u.get("cache_creation_input_tokens") or 0
+        m = models.setdefault(fam, {"model": fam, "calls": 0, "input": 0, "out": 0, "cost": 0.0})
+        m["calls"] += 1
+        m["input"] += (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + cc
+        m["out"] += u.get("output_tokens") or 0
+        m["cost"] += usage_cost(u, fam)
+        if not r["sub"]:
+            continue
         k = (r["agent"], r["model"] or "?", r["effort"])
         row = rows.setdefault(k, {"calls": 0, "out": 0, "actual": 0.0, "opus": 0.0})
         row["calls"] += 1
-        row["out"] += r["usage"].get("output_tokens") or 0
-        row["actual"] += usage_cost(r["usage"], fam)
-        row["opus"] += usage_cost(r["usage"], "opus")
+        row["out"] += u.get("output_tokens") or 0
+        row["actual"] += usage_cost(u, fam)
+        row["opus"] += usage_cost(u, "opus")
         sessions[r["session"]] = Path(r["file"]).parent.parent.parent.name
-    return rows, sessions
+    return rows, sessions, models
 
 
 def _result_text(c):
@@ -660,18 +683,43 @@ def overhead(cd, sessions):
 
 
 def stats(cd, session=None, days=None):
-    rows, sessions = collect(cd, session, days)
+    rows, sessions, models = collect(cd, session, days)
     actual = sum(r["actual"] for r in rows.values())
     opus = sum(r["opus"] for r in rows.values())
     ovh, spawns = overhead(cd, sessions)
+    total = sum(m["cost"] for m in models.values())
+    by_model = sorted(models.values(), key=lambda m: -m["cost"])
+    for m in by_model:
+        m["share_pct"] = m["cost"] / total * 100 if total else 0.0
     return {
+        "by_model": by_model,
         "rows": [{"agent": k[0], "model": k[1], "effort": k[2], **v} for k, v in sorted(rows.items())],
         "actual": actual, "opus_equiv": opus, "pct_saved": (1 - actual / opus) * 100 if opus else 0.0,
         "overhead_est": ovh, "spawns": spawns, "net_saved_est": opus - actual - ovh,
     }
 
 
+def _table(tbl, nleft, rule_after):
+    w = [max(len(r[i]) for r in tbl) for i in range(len(tbl[0]))]
+    for n, r in enumerate(tbl):
+        print("  ".join(c.ljust(w[i]) if i < nleft else c.rjust(w[i]) for i, c in enumerate(r)))
+        if n in rule_after:
+            print("  ".join("-" * x for x in w))
+
+
 def print_stats(s):
+    print("By model (API-equivalent $)")
+    bm = s["by_model"]
+    if bm:
+        tbl = [("model", "calls", "input tok", "out tok", "$", "share")]
+        tbl += [(m["model"], "{:,}".format(m["calls"]), "{:,}".format(m["input"]), "{:,}".format(m["out"]),
+                 "%.2f" % m["cost"], "%.0f%%" % m["share_pct"]) for m in bm]
+        tbl.append(("TOTAL", "{:,}".format(sum(m["calls"] for m in bm)), "{:,}".format(sum(m["input"] for m in bm)),
+                    "{:,}".format(sum(m["out"] for m in bm)), "%.2f" % sum(m["cost"] for m in bm), "100%"))
+        _table(tbl, 1, (0, len(tbl) - 2))
+    else:
+        print("No usage found.")
+    print("\nSubagents")
     if not s["rows"]:
         print("No subagent usage found.")
         return
@@ -680,15 +728,9 @@ def print_stats(s):
                     "%.2f" % r["actual"], "%.2f" % r["opus"]) for r in s["rows"]]
     tbl.append(("TOTAL", "", "", str(sum(r["calls"] for r in s["rows"])), "{:,}".format(sum(r["out"] for r in s["rows"])),
                 "%.2f" % s["actual"], "%.2f" % s["opus_equiv"]))
-    w = [max(len(r[i]) for r in tbl) for i in range(len(hdr))]
-    for n, r in enumerate(tbl):
-        print("  ".join(c.ljust(w[i]) if i < 3 else c.rjust(w[i]) for i, c in enumerate(r)))
-        if n in (0, len(tbl) - 2):
-            print("  ".join("-" * x for x in w))
-    print("\nSaved by subagents: $%.2f of $%.2f (%.0f%%)" % (s["opus_equiv"] - s["actual"], s["opus_equiv"], s["pct_saved"]))
-    print("Orchestration overhead (estimate, %d spawns): ~$%.2f" % (s["spawns"], s["overhead_est"]))
-    print("Net saved (estimate) = (opus_equiv - actual) - overhead = ~$%.2f" % s["net_saved_est"])
-    print("Caveat: the all-Opus figure prices the same tokens on Opus; it is not an A/B run.")
+    _table(tbl, 3, (0, len(tbl) - 2))
+    print("\nIf the subagents' work had run on Opus: $%.2f instead of $%.2f (saved ~$%.2f after ~$%.2f orchestration overhead, estimate)"
+          % (s["opus_equiv"], s["actual"], s["net_saved_est"], s["overhead_est"]))
 
 
 # ---------------------------------------------------------------- main

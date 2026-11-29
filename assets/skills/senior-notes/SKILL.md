@@ -1,6 +1,6 @@
 ---
 name: senior-notes
-description: Close a finished task with a short "Senior's note" teaching the user one genuinely new, non-obvious thing from the work, pitched to their role and workflow (engineering, finance, HR, sales, operations...). Use after a finished task, decision, investigation or fix, only when something new came up; skip otherwise.
+description: After a finished task, add a short "Senior's note" teaching one new, non-obvious thing, pitched to the user's role. Skip when nothing new came up.
 ---
 
 # Senior's notes
