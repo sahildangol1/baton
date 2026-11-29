@@ -36,22 +36,26 @@ WARN_RE = re.compile(r"model routing|delegate|subagent|concise", re.I)
 
 # id, asset path (relative to skill dir), target (relative to claude dir)
 FILES = [
-    ("agents/implementer.md", "assets/agents/implementer.md", "agents/implementer.md"),
-    ("agents/doc-writer.md", "assets/agents/doc-writer.md", "agents/doc-writer.md"),
     ("output-styles/concise.md", "assets/output-styles/concise.md", "output-styles/concise.md"),
     ("skills/senior-notes/SKILL.md", "assets/skills/senior-notes/SKILL.md", "skills/senior-notes/SKILL.md"),
     ("baton/statusline.py", "scripts/statusline.py", "baton/statusline.py"),
     ("baton/precompact.py", "assets/hooks/precompact.py", "baton/precompact.py"),
-    ("baton/effort.py", "assets/hooks/effort.py", "baton/effort.py"),
 ]
-SCRIPT_IDS = ("baton/statusline.py", "baton/precompact.py", "baton/effort.py")  # plain scripts: no install-as, made executable
+SCRIPT_IDS = ("baton/statusline.py", "baton/precompact.py")  # plain scripts: no install-as, made executable
 HOOK_ID = "hooks.PreCompact"
 # settings id, event name, script under <claude-dir>/baton/
 HOOKS = [
     (HOOK_ID, "PreCompact", "precompact.py"),
-    ("hooks.UserPromptSubmit", "UserPromptSubmit", "effort.py"),
 ]
 HOOK_IDS = tuple(h[0] for h in HOOKS)
+# plain settings keys: id, choices on conflict (value from settings_value)
+SETTINGS = [("outputStyle", ["keep", "replace"]), ("statusLine", ["keep", "replace", "wrap"]),
+            ("model", ["keep", "replace"]), ("advisorModel", ["keep", "replace"])]
+
+
+def settings_value(key, cd):
+    """Value Baton writes for a plain settings key."""
+    return {"outputStyle": "Concise", "model": "opusplan", "advisorModel": "opus"}.get(key) or expected_statusline(cd)
 
 
 # ---------------------------------------------------------------- helpers
@@ -236,8 +240,8 @@ def plan(cd):
                 raise ValueError
         except ValueError:
             bad = True
-    for key, want_v, choices in (("outputStyle", "Concise", ["keep", "replace"]),
-                                 ("statusLine", expected_statusline(cd), ["keep", "replace", "wrap"])):
+    for key, choices in SETTINGS:
+        want_v = settings_value(key, cd)
         it = {"id": key, "kind": "settings", "target": str(sp), "choices": [], "detail": ""}
         if bad:
             it.update(status="conflict", choices=["keep"], detail="settings.json is not valid JSON; baton will not touch it")
@@ -274,13 +278,10 @@ def plan(cd):
 
 def env_notes():
     notes = []
-    v = os.environ.get("CLAUDE_CODE_EFFORT_LEVEL")
+    v = os.environ.get("ANTHROPIC_MODEL")
     if v:
-        notes.append("CLAUDE_CODE_EFFORT_LEVEL=%s is set: it forces one effort level for the main session and all subagents; "
-                     "Baton's per-task effort will not apply (your choice is respected)" % v)
-    v = os.environ.get("CLAUDE_CODE_SUBAGENT_EFFORT")
-    if v:
-        notes.append("CLAUDE_CODE_SUBAGENT_EFFORT=%s is set: it sets the default subagent effort where Baton passes none" % v)
+        notes.append("ANTHROPIC_MODEL=%s is set: it overrides the model setting, so opusplan will not apply "
+                     "while it is set (your choice is respected)" % v)
     return notes
 
 
@@ -396,7 +397,7 @@ def apply(cd, resolves):
                                      "created_hooks": made_hooks, "created_list": made_list}
                 ctx["changes"].append("settings.%s appended" % key)
                 continue
-            want_v = "Concise" if key == "outputStyle" else expected_statusline(cd)
+            want_v = settings_value(key, cd)
             rec = {"action": "added" if key not in data else "replaced", "original": data.get(key), "written": want_v}
             if key == "statusLine" and choice == "wrap":
                 wf = cd / "baton" / "wrapped_statusline.txt"
@@ -723,14 +724,12 @@ def print_stats(s):
     if not s["rows"]:
         print("No subagent usage found.")
         return
-    hdr = ("agent", "model", "effort", "calls", "out tok", "actual $", "on-Opus $")
+    hdr = ("agent", "model", "effort", "calls", "out tok", "$")
     tbl = [hdr] + [(r["agent"], r["model"], r["effort"], str(r["calls"]), "{:,}".format(r["out"]),
-                    "%.2f" % r["actual"], "%.2f" % r["opus"]) for r in s["rows"]]
+                    "%.2f" % r["actual"]) for r in s["rows"]]
     tbl.append(("TOTAL", "", "", str(sum(r["calls"] for r in s["rows"])), "{:,}".format(sum(r["out"] for r in s["rows"])),
-                "%.2f" % s["actual"], "%.2f" % s["opus_equiv"]))
+                "%.2f" % s["actual"]))
     _table(tbl, 3, (0, len(tbl) - 2))
-    print("\nIf the subagents' work had run on Opus: $%.2f instead of $%.2f (saved ~$%.2f after ~$%.2f orchestration overhead, estimate)"
-          % (s["opus_equiv"], s["actual"], s["net_saved_est"], s["overhead_est"]))
 
 
 # ---------------------------------------------------------------- main

@@ -8,7 +8,7 @@
     {
       "name": "baton",
       "source": "./",
-      "description": "Orchestrator setup for Claude Code: Opus plans and reviews, Sonnet/Haiku subagents execute, with a savings status line."
+      "description": "Plan on Opus, implement on Sonnet, see which model eats how much."
     }
   ]
 }

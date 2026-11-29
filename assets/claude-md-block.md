@@ -1,8 +1,7 @@
-<!-- baton:start v6 -->
+<!-- baton:start v8 -->
 ## Baton
-- The user's explicit choices (a model, an effort level, "do it yourself", `/effort`) override everything below.
-- Do the work yourself by default. Delegate only long execution of an agreed plan: many edits or edit-test cycles (roughly 10+ tool calls or 3+ files). Code, data, commands → `implementer` (Sonnet); writing-only → `doc-writer` (Haiku). A subagent starts cold and re-reads its context, so short work costs more delegated. Give a self-contained brief (goal, files, exact changes, how to check) and review its report before replying.
-- Subagent effort (Agent tool `effort` parameter): `low` mechanical, `medium` normal, `high` tricky. Retry once a level higher if review fails. Never go below a raised session effort.
+- Workflow: the model is `opusplan`, so plan mode runs on Opus and implementation runs on Sonnet. For any non-trivial task, plan first in plan mode (read, decide, write the plan), then implement after the user approves. Opus is also set as the advisor: during implementation, consult it before changing approach, when stuck, and before declaring done.
+- The user's explicit choices (a model, an effort level, `/effort`, "just do it") override this.
 - After finishing a task, follow `senior-notes` only if something new came up.
 - When the status line shows ⚠ /compact, suggest /compact at a natural break.
 <!-- baton:end -->

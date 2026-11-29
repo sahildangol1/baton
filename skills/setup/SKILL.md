@@ -1,15 +1,15 @@
 ---
 name: setup
-description: "Install, update or check the Baton orchestrator setup in ~/.claude: Opus plans and reviews, Sonnet/Haiku subagents execute with per-task effort, concise output, learning notes, a savings status line. Use when the user runs /baton:setup or asks to install, update or check Baton."
+description: "Install, update or check Baton in ~/.claude: Opus plans and Sonnet implements (opusplan) with Opus as advisor, a status line with per-model spend and limits, Concise output and learning notes. Use when the user runs /baton:setup or asks to install, update or check Baton."
 disable-model-invocation: true
 ---
 
 # Baton setup
 
-Installs into `~/.claude`: `implementer` (Sonnet) and `doc-writer` (Haiku) agents, the Concise output
-style, the `senior-notes` skill, a marked block in `CLAUDE.md`, a status line showing subagent savings
-and a compact nudge, a PreCompact hook that tells compaction what to keep, and a hook that tells Claude
-when the session effort is raised so subagents never run below it.
+Installs into `~/.claude`: settings `model: opusplan` (Opus in plan mode, Sonnet when implementing) and
+`advisorModel: opus`, the Concise output style, the `senior-notes` skill, a marked block in `CLAUDE.md`
+describing the plan-then-implement workflow, a status line (per-model spend, limits, cache expiry,
+compact nudge) and a PreCompact hook that tells compaction what to keep.
 Append-only: nothing the user has is overwritten, deleted or reordered without asking.
 
 Script: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/baton.py"`. If `CLAUDE_PLUGIN_ROOT` is not set, the plugin

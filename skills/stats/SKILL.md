@@ -1,10 +1,10 @@
 ---
 name: stats
-description: "Show Baton stats: what subagents cost versus the same tokens on Opus. Use when the user runs /baton:stats or asks for Baton savings or subagent usage."
+description: "Show Baton stats: spend per model (Opus, Sonnet, Haiku) and subagent usage. Use when the user runs /baton:stats or asks which model is costing how much."
 ---
 
 # Baton stats
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/baton.py" stats` (optionally `--session ID` or `--days N`;
 if `CLAUDE_PLUGIN_ROOT` is not set, the plugin root is two directories above this SKILL.md) and show the
-table. Net saved is an estimate; the all-Opus figure prices the same tokens and is not an A/B run.
+table. Costs are API-equivalent list prices, not your subscription bill.

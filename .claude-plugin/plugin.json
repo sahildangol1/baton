@@ -1,15 +1,15 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "baton",
-  "version": "0.2.0",
-  "description": "Orchestrator setup for Claude Code: Opus plans and reviews, Sonnet/Haiku subagents execute with per-task effort, concise output, learning notes and a status line with live subagent savings.",
+  "version": "0.3.0",
+  "description": "Plan on Opus, implement on Sonnet (opusplan + Opus advisor), with a status line showing per-model spend and limits, Concise output and learning notes.",
   "author": {
     "name": "sahildangol1"
   },
   "license": "MIT",
   "keywords": [
-    "orchestration",
-    "subagents",
+    "opusplan",
+    "advisor",
     "cost",
     "statusline",
     "workflow"
